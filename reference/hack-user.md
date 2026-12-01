@@ -82,8 +82,9 @@ $mail = $core->user->get( $wm, 'user_mail' );
 ```
 
 `get()`/`getbyname()` return the raw DB row (columns prefixed `user_`) plus a decoded
-`meta` key; guard with `empty()` and remember the values are **not** re-escaped if you
-feed them back into SQL.
+`meta` key; the values are **not** re-escaped if you feed them back into SQL. For a missing
+user Pro's `get()` still returns a non-empty array, which its `load()` takes for a signed-in
+user with ID `0`: test `empty( $row['user_id'] )`, never the row itself.
 
 ## Routing State — `$core->app`
 
@@ -125,5 +126,6 @@ admin is viewing, team access, "all items" mode) and returns an array with
 `wm`, `user`, `gang`, `all`, `can` (`wm` is `null` when there is no webmaster scope).
 Use it on stats/report pages.
 
-`$core->app->gauth( … )` is a companion boolean helper that tests whether the current
-user may access a given gang's data — use it to gate team-scoped features.
+`$core->app->gauth()` is a companion boolean helper for the current user's own team: `true`
+for its admins, and for every member when the team shares its statistics — use it to gate
+team statistics.

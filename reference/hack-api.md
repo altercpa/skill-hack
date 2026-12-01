@@ -31,7 +31,7 @@ Access path: `api/[appname]/[funcname].[format]` — e.g., `api/proxy/check.json
 
 **You cannot create functions with the names of existing system functions.**
 
-Each function accepts two parameters: `$core` and `$user` (user ID). Functions must return an array following the [Response Format](#response-format) below.
+Each function accepts two parameters: `$core` and `$user` (a user ID — see [Authentication](#authentication) before trusting it). Functions must return an array following the [Response Format](#response-format) below.
 
 ```php
 function api_proxy_check( $core, $user ) {
@@ -277,16 +277,26 @@ accepts the request when either:
   `hash_hmac( 'sha1', http_build_query( $post ), $user_api )` — which lets a client
   authenticate without sending the raw key.
 
-The resolved user ID is passed to your function as the second argument (`$user`). Banned
-or inactive users are rejected (`ban`). An administrator may act on behalf of another user
-via a `uu` parameter; `$user` is then that user. If the request body arrives as
-`Content-Type: application/json`, the engine decodes it into `$core->post` for you.
+An `api-auth` function receives the authenticated user ID as `$user`. Banned or inactive
+users are rejected (`ban`). An administrator may act on behalf of another user via a `uu`
+parameter; `$user` is then that number, whether or not such a user exists. In a public
+function `$user` is the unverified number from the request's `id` (`false` without one), and
+anyone can send any: list a function that acts on `$user` in `api-auth`, and never use
+`$user` in a public one.
+
+If the request body arrives as `Content-Type: application/json`, the engine decodes it into
+`$core->post` for you.
 
 A key is a credential of its own: neither this check nor `$core->user->load()` asks for the
-second factor. An `api-auth` function that has to act as `$user` calls
-`$core->user->load( $core->user->get( $user ) )`.
+second factor. An `api-auth` function that has to act as `$user` loads that user:
 
-Without that call `$core->user` is not tied to the key: it is whoever the request itself
+```php
+$row = $core->user->get( $user );
+if ( empty( $row['user_id'] ) ) return [ 'status' => 'error', 'error' => 'not-found' ];
+$core->user->load( $row );
+```
+
+Without that `load()` `$core->user` is not tied to the key: it is whoever the request itself
 signs in — by the session cookie, POST `in_user` and `in_pass`, or a recovery or SSO link —
 plus a POST `code2fa` for an account with the factor on. A function that relies on it, your
 own password sign-in included, tests

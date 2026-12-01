@@ -319,7 +319,7 @@ The most useful hack-facing events, all of which fire in **both** Lite and Pro:
 | `medialibs` | filter | register media libraries (see [Media library](hack-media.md)) |
 | `languages` | filter | register languages (see [Language files](hack-lang.md)) |
 | `texter_line` / `texter_code` / `texter_link` / `texter_lines` | filter | hook text sanitizers/formatters |
-| `showsite-start` / `showsite-stop` | action | around public-site page rendering |
+| `showsite-start` / `showsite-stop` | action | around the final template output of any request that loaded `$core->tpl`, panel pages included |
 
 `libraries`, `actions`, `modules` and `menu` / `newmenu` fire only past the sign-in gate. A
 visitor who [owes the second factor's code](hack-user.md#signed-in-means-auth) gets the code
