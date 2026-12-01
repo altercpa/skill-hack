@@ -295,7 +295,7 @@ $core->go($core->u( $core->app->pp, 'message=ok' ));
 | Call | Purpose |
 |------|---------|
 | `$core->site->pt( $title )` | Set the page title |
-| `$core->site->set( $name )` | Add an asset set — before the header. Useful sets: `select2` (searchable multi-selects, auto-inits `.select2`), `tablesorter` (sortable tables, auto-inits `.tablesorter`), `summernote` (rich text), `adminlte`, `bootstrap` |
+| `$core->site->set( $name )` | Add an asset set — before the header. Useful sets: `select2` (searchable multi-selects, auto-inits `.select2`), `tablesorter` (sortable tables, auto-inits `.tablesorter`), `summernote` (rich-text library, no init script), `codemirror` (code-editor library and CSS, no init script), `adminlte`, `bootstrap` |
 | `$core->site->js( $name )` / `css( $name )` | Add a system script / style — before the header |
 | `$core->hack-><name>->js( $name )` / `css( $name )` | Add a script / style from the hack |
 | `$core->site->header()` / `footer()` | Render page chrome |

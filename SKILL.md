@@ -87,7 +87,7 @@ procedural module function.
 | **[User and request state](reference/hack-user.md)** | `$core->user` (identity, rights) and `$core->app` (routing, CSRF) |
 | **[Text processing](reference/hack-text.md)** | `$core->text` — sanitizers, validators, formatters |
 | **[Site elements](reference/hack-site.md)** | `$core->site` — header, footer, menus, flash messages, assets |
-| **[Building forms](reference/hack-form.md)** | `$core->site->form()` — a whole form from a typed field list |
+| **[Building forms](reference/hack-form.md)** | `$core->site->form()` and `modalform()` — a whole form or modal window from a typed field list |
 | **[Media library](reference/hack-media.md)** | `$core->media` — uploads, storage, image resizing |
 | **[E-mail sending](reference/hack-email.md)** | `$core->email` — sending and mail configuration |
 | **[Global functions](reference/hack-func.md)** | Always-loaded helpers — IP, JSON, dates, CURL, … |

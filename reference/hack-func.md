@@ -153,7 +153,6 @@ Lite's set of global helpers is a **subset** of Pro's. These helpers exist in
 |----------|---------|
 | `params( $core, $list )` | Typed extraction of POST/GET params (`int`/`date`/`email`/`link`/`line` via `$core->text`). |
 | `pages( $linkex, $items, $onpage, $page, $f = false )` | Render a Bootstrap pagination block. |
-| `select( $data, $cur = null, $fld = null )` | Build `name/value/select` option rows for templates. |
 | `array2xml( $array, $prev, $xml = false )` | Convert an array to XML. |
 | `stripslashes_deep( $value )` | Recursively `stripslashes` a nested array. |
 

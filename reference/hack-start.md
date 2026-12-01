@@ -49,6 +49,13 @@ function hack_proxy_init( $core ) {
 }
 ```
 
+Nobody is identified yet: `init` runs before the API router and the sign-in gate, and in
+cron runs too. Leave `$core->user` alone here, and whatever builds it (`$core->lang`,
+`$core->tpl`, `$core->skin`, `$core->site`): built this early on an API request, the user is
+a web one — a password sign-in writes the web session, and one sent as JSON is not seen.
+What depends on the user belongs in a handler — see
+[Signed in means `auth`](hack-user.md#signed-in-means-auth).
+
 ## Handlers and Filters
 
 Handlers are added using the `handle` function:

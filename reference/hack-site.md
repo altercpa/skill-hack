@@ -37,11 +37,17 @@ $core->site->footer();
 $core->stop();
 ```
 
+The header prints the current account's name and menu; the footer gives anyone with `level`
+the page statistics and, where it is on, the SQL log. A page that can be drawn before the
+sign-in gate calls them only when [`$core->user->auth`](hack-user.md#signed-in-means-auth)
+is true.
+
 ## Builders
 
 | Method | Purpose |
 |--------|---------|
 | `form( $name, $action, $title, $fields, $button = false )` | Render a full form from a field-definition array. |
+| `modalform( $name, $action, $title, $fields, $button = false )` | Render the same field array as the inside of a modal window. |
 | `page( $url, $start, $perpage, $count )` | Render a pagination block plus a "shown X–Y of Z" line. |
 | `config( $type, $list )` | Render a settings-index grid of config sections. |
 
@@ -49,33 +55,36 @@ $core->stop();
 and the relevant keys. Supported types: `head`, `line`, `hidden`, `text`,
 `email`, `number`, `pass`, `textarea`, `checkbox`, `vcheckbox` (alias of `checkbox`),
 `select`, `mselect`, `radio`, `radioline`, `file`, `date`, `datetime`, `button` (an
-action button with optional `confirm`), `code` (CodeMirror) and `mces`/`mcea` (WYSIWYG).
-The editor/date/select2 assets are pulled in automatically when a field needs them.
+action link styled as a button, with optional `confirm`), `code` (CodeMirror) and
+`mces`/`mcea` (WYSIWYG). `form()` connects select2, the WYSIWYG editor and CodeMirror by
+itself when a field needs them; dates are native browser inputs. `modalform()` takes the
+same types and keys, but its window is loaded over AJAX, so the page that opens it
+connects those libraries — see [Modal windows](hack-form.md#modal-windows-modalform).
 
 Per-field keys the builder understands, beyond `type`:
 
 | Key | Applies to | Meaning |
 |-----|------------|---------|
 | `name` | most | Field name (`name="..."`). |
-| `head` | most | Label shown above the field. |
+| `head` | most | Label to the left of the control (above it in a modal); the caption of a checkbox. |
 | `value` | most | Current value. |
 | `descr` | most | Help text under the field. |
-| `req` | inputs | Mark required (`*`). |
-| `ro` | text/email/number/textarea | Read-only. |
-| `ph` | text inputs | Placeholder. |
-| `length` | text/pass | `maxlength`. |
+| `req` | text, email, number, pass, textarea, checkbox, select, mselect, radio, radioline, file, date, datetime | HTML5 `required`; no visual mark. |
+| `ro` | text, email, number, pass, textarea, date, datetime | Read-only. |
+| `ph` | text, email, number, pass, textarea, date, datetime | Placeholder; browsers ignore it on dates. |
+| `length` | text, email, pass, textarea | `maxlength`. |
 | `min` / `max` / `step` | number | Numeric bounds. |
-| `rows` | textarea/code | Row count (code defaults to 15). |
-| `options` | select/mselect/radio | `value => label` choices. |
+| `rows` | textarea | Height in rows. |
+| `options` | select, mselect, radio, radioline | Choices as a `value => label` map, the only list shape. |
 | `checked` | checkbox | Pre-checked. |
 | `s2` | select | Render as a select2 searchable box. |
-| `raw` | mselect | Skip select2. |
-| `lang` / `mime` | code | CodeMirror mode. |
+| `raw` | mselect | Add a toggle that swaps the list for a text box to type comma-separated values. |
+| `lang` / `mime` | code | CodeMirror mode files to load / the mode the editor runs. |
 | `text` / `confirm` | button | Button caption / `confirm()` prompt. |
 | `skip` | any | Skip rendering this entry. |
 
 ```php
-$core->site->form( 'body', $core->u( 'proxy', $id ), $core->lang['proxy_edit'], [
+$core->site->form( 'edit', $core->u( "proxy/$id", 'action=edit' ), $core->lang['proxy_edit'], [
 	[ 'type' => 'text',   'name' => 'name',   'head' => $core->lang['name'],   'value' => $d['proxy_name'], 'req' => true ],
 	[ 'type' => 'number', 'name' => 'port',   'head' => $core->lang['port'],   'value' => $d['proxy_port'] ],
 	[ 'type' => 'select', 'name' => 'status', 'head' => $core->lang['status'], 'value' => $d['proxy_status'],
@@ -169,7 +178,7 @@ Each file is added only once, even if requested repeatedly. Connect everything *
 |--------|---------|
 | `css( $name )` / `js( $name )` | Include a system (or `[mod, name]`) stylesheet / script. |
 | `hcss( $hack, $name )` / `hjs( $hack, $name )` | Include a hack stylesheet / script. |
-| `set( $name )` | Add a ready bundle: `select2`, `tablesorter`, `summernote`, `bootstrap`, `adminlte`. |
+| `set( $name )` | Add a ready bundle: `core`, `select2`, `tablesorter`, `summernote`, `codemirror`, `bootstrap`, `adminlte`. `codemirror` is the library and its CSS, with no init script. |
 | `script( $code )` | Queue an inline JS snippet for the footer. |
 | `meta( $name, $value )` / `metaline( $raw )` | Add a `<meta>` tag. |
 

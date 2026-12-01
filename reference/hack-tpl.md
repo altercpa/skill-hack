@@ -32,7 +32,7 @@ $core->site->js( [ $mod, $name ] ); // Module script → /(mod)/js/(name).js
 $core->site->set( $name );          // Add a ready-made asset set
 ```
 
-Available sets for `set()`: `core` (modern default bundle), `adminlte` (classic AdminLTE bundle), `bootstrap`, `select2`, `tablesorter`, `summernote`. Each pulls in the right jQuery/CSS/JS and any init script. Connect sets and assets **before** drawing the header (`$core->site->header()`), because the header template renders the `<head>` block.
+Available sets for `set()`: `core` (modern default bundle), `adminlte` (classic AdminLTE bundle), `bootstrap`, `select2`, `tablesorter`, `summernote`, `codemirror`. Each pulls in its scripts (jQuery included, except with `codemirror`), and `select2`, `summernote` and `codemirror` add their stylesheet; `select2` and `tablesorter` add an init script too, while the editor of `summernote` or `codemirror` is started by your own script. `codemirror` is the library and its CSS only — see [Enhanced widgets](hack-tpl-patterns.md#13-enhanced-widgets-and-asset-sets) for the mode files. Connect sets and assets **before** drawing the header (`$core->site->header()`), because the header template renders the `<head>` block.
 
 ## Template Path Resolution
 

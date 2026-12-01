@@ -310,7 +310,7 @@ The most useful hack-facing events, all of which fire in **both** Lite and Pro:
 
 | Event | Kind | Fires |
 |-------|------|-------|
-| `startup` | action | very early, once Core and the user are ready |
+| `startup` | action | very early — before the API router and the sign-in gate |
 | `libraries` | action | after libraries load, before routing |
 | `actions` | action | before routing — the place to handle state-changing `action=` posts |
 | `modules` | action | the routing slot — dispatch your own pages here |
@@ -320,6 +320,14 @@ The most useful hack-facing events, all of which fire in **both** Lite and Pro:
 | `languages` | filter | register languages (see [Language files](hack-lang.md)) |
 | `texter_line` / `texter_code` / `texter_link` / `texter_lines` | filter | hook text sanitizers/formatters |
 | `showsite-start` / `showsite-stop` | action | around public-site page rendering |
+
+`libraries`, `actions`, `modules` and `menu` / `newmenu` fire only past the sign-in gate. A
+visitor who [owes the second factor's code](hack-user.md#signed-in-means-auth) gets the code
+page instead: the sign-in page's hooks do not run for them — `login_before`, `login_after`,
+`homepage` (Lite, Core), `home_before`, `home_after` and `registered` (Pro) — while `startup`,
+`skin_header` and `showsite-start` / `showsite-stop` do. On API requests
+(`$core->app->api_app`) a `startup` handler
+[leaves the user alone](hack-start.md#initialization-function).
 
 Pro adds many domain events (orders, offers, postbacks, deliveries — e.g. `order-pre-add`,
 `postback_make`, `delivery_types`). The set differs by product and version; when you need an

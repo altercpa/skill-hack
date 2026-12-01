@@ -452,10 +452,13 @@ Non-trivial editors are hand-laid multi-column forms on the Bootstrap grid — `
 - **Section dividers** — `<div class="hh"><span>{title}</span></div>` (a hairline with a centered
   label). A plain `<hr/>` is the lighter break inside modals.
 - **Input + button**: Bootstrap `input-group` + `input-group-btn`.
-- **The `form()` generator** — a flat, horizontal label-left/field-right form built from a typed field
-  list (text/email/number/pass/textarea/select/mselect/radio/checkbox/date/file/color/code/mces/mcea/button
-  + head/line separators). Use it for simple settings forms; hand-lay a grid form when you need columns,
-  tables-in-forms, live save, or a bespoke layout. The hack Settings page uses the same vocabulary
+- **The `form()` generator** — [`$core->site->form()`](hack-form.md) draws a flat, horizontal
+  label-left/field-right form from a typed field list
+  (text/email/number/pass/textarea/checkbox/select/mselect/radio/radioline/date/datetime/file/code/mces/mcea/button,
+  hidden fields and head/line separators);
+  [`modalform()`](hack-form.md#modal-windows-modalform) draws the same list as the inside of a modal.
+  Use them for simple settings forms; hand-lay a grid form when you need columns, tables-in-forms,
+  live save, or a bespoke layout. The hack Settings page uses the same vocabulary
   ([hack-config.md](hack-config.md)).
 
 ---
@@ -523,25 +526,44 @@ Variants:
 ## 13. Enhanced widgets and asset sets
 
 Connect an asset set with `$core->site->set('…')` **before** `header()`, then use the trigger class.
+`select2` and `tablesorter` start by themselves; an editor needs your own init script — a `form()`
+starts only the editors of its own fields.
 
 | Set | Trigger | Gives you |
 |-----|---------|-----------|
 | `select2` | `class="… select2"` / `select2w` (100% width) | Searchable / multi-select dropdowns; also defines `reset2s(name)`. |
 | `tablesorter` | `class="… tablesorter"` + table `id` | Client-side column sorting. |
-| `summernote` | `class="… simplemce"` / `advancemce` | WYSIWYG editors. |
-| — (core) | `class="… usersearch"` + `data-linkto` | AJAX user autocomplete (`initusersearch`). |
-| — (core) | `class="… codemirror" lang="…"` | Code editor. |
-| — (core) | `class="… colorpick"` | Colour picker. |
+| `summernote` | `class="… simplemce"` / `advancemce` | The WYSIWYG library; call `.summernote()` on the textarea yourself. |
+| `codemirror` | `class="… codemirror"` | The code-editor library and its CSS; see below. |
+| `select2`, then `js('users')` | `class="… usersearch"` + `data-linkto` | AJAX user autocomplete (`initusersearch`). |
 
 - **select2 in a modal** must pass `dropdownParent: $('#modalId')` (+ `width:"100%"`) or the dropdown
-  renders outside the modal. `usersearch` reads `data-linkto="modalId"` to do this automatically.
-- **`reset2s` multiselect ⇄ raw text** — a `<i class="fa fa-code">` toggle swaps a multi-select for a
-  comma-list textarea. Needs the companion structure: `…_group` wrapper, a hidden `…_dummy` text input
-  carrying `data-name` + the raw value (the `mselect raw` field type does this).
+  renders outside the modal. `usersearch` reads `data-linkto="modalId"` to do this automatically, and a
+  `modalform()` window does it for its own fields.
+- **`reset2s` multiselect ⇄ raw text** — a `<i class="fa fa-code">` toggle with
+  `onclick="return reset2s('thegeo')"` swaps the multi-select `#thegeo` for a text box holding a comma
+  list. Needs the companion structure: a `thegeo_group` wrapper around the select, and after it a
+  `thegeo_dummy` text input with class `hidden` and no `name`, carrying `data-name` + the raw value (the
+  `mselect raw` field type does this).
 - **Drag-reorder** — `jQuery.sortable({handle:'i.dragme'})` over `<li data-id>` items, POSTing the new
   comma-joined id order on drop.
-- **CodeMirror editor** — connect the `codemirror` asset set and add `class="codemirror" lang="…"` to a
-  `<textarea>` (the `code` field type is the inline form of it). The full-page editor variant
+- **CodeMirror editor** — the `codemirror` set is not part of `core` and brings only the library and
+  its CSS. After it, load the mode file of your language and of each
+  [dependency](hack-form.md#rich-editors), give the `<textarea>` `class="codemirror"` and call
+  `CodeMirror.fromTextArea()` yourself (the `code` field type does all of this inside a form). The
+  template prints `{code}` raw, so pass the source through `htmlspecialchars()`:
+  ```php
+  $core->site->set( 'codemirror' );
+  $core->site->js( 'mode/clike/clike' );   // the PHP mode needs it
+  $core->site->js( 'mode/php/php' );
+  ```
+  ```html
+  <textarea name="code" id="thecode" class="{tpl:form-control} codemirror">{code}</textarea>
+  <script>
+  $(function(){ CodeMirror.fromTextArea( document.getElementById("thecode"), { mode: "text/x-php", lineNumbers: true } ); });
+  </script>
+  ```
+  The full-page editor variant
   wraps the textarea in a `fullcode` box with a Save button in *both* box-body and
   box-footer, plus a global Ctrl/Cmd+S keydown that POSTs to `formAction+"&z=ajax"` for a no-redirect save.
 - **Third-party embeds** seen in the wild: reCAPTCHA v2, Commento comments, `<audio>` notification
@@ -594,6 +616,11 @@ add button, say).
 JS GETs the form HTML and injects it. The partial contains **only** the form content — from
 `modal-header` to `modal-footer`, with **no** outer `modal/modal-dialog/modal-content` wrappers, since
 it's dropped straight into `.modal-content`.
+
+For a plain field list you write no partial at all:
+[`$core->site->modalform()`](hack-form.md#modal-windows-modalform) prints it from a `form()` field
+array and starts its select2 and editors itself, while the page that opens the window connects the
+asset sets. Hand-write the template when the window needs columns, tables or live save.
 
 The refined, widely-copied version snapshots the pristine spinner shell and restores it before every
 load so stale state can't leak between opens (this is the shape §18 uses):
@@ -669,14 +696,18 @@ a browser, **with no `{tpl:}` macros at all**:
 - **Iframe relay** — a full-bleed embed document, plus a pure-JS relay fragment beside it.
 - **Error / lock pages** — a ban page is a standalone doc with its own inline `<style>`, so it renders
   even when the configuration is broken; a 404 is a one-line fragment dropped inside the normal
-  layout. A hack intercepting authentication may ship a full page too, linking
-  `/core/css/style.css` directly the way the login screen does.
+  layout.
 - **Setup screens** — the installer screens use **raw Bootstrap classes** and hard-code
   `<link href="/core/css/core.css">`, because they render outside the normal app shell (before the
   page assets are wired up).
 
-**Takeaway for hacks:** if your template renders outside the authenticated shell (a pixel, a redirect,
-a pre-login gate), don't reach for `{tpl:box-*}` — write a plain self-contained document like these.
+The sign-in pages — the sign-in screen and the second factor's code page — are full
+documents too, but use `{tpl:…}` macros: the controller fills their `style` block with stylesheet
+links (`$core->url( 'css', 'fa' )`) and calls `$core->skin->header()`, never `$core->site->header()`.
+
+**Takeaway for hacks:** if your template renders outside the authenticated shell (a pixel, a redirect),
+don't reach for `{tpl:box-*}` — write a plain self-contained document, as the error and setup screens
+above do; a page shown before sign-in follows the sign-in pages.
 
 ### 17.2 Public / guest pages
 
@@ -812,8 +843,8 @@ here); `editform(-1)` for add, `editform(id)` for edit, `editform(id, true)` for
 partial — starts at `modal-header`, no outer wrappers.
 
 Lighter hack shapes exist too: a **single on/off setting** is one `{tpl:box-main}` status card + a
-footer button opening a small confirm modal; a **docs/snippet page** is an `entry` + `<pre>` copy
-blocks reusing `copycode()`.
+footer button that submits the card's form or opens a small modal holding one; a **docs/snippet
+page** is an `entry` + `<pre>` copy blocks reusing `copycode()`.
 
 ---
 
@@ -931,14 +962,15 @@ State classes from `core.css`: `has-success` / `has-error` (validation paint), `
       `fa-fw`+`title`; deletes confirm.
 - [ ] Row popups reuse the exact modal skeleton; per-row modals re-iterate the block after the table.
 - [ ] Edit modals use the `dummyformcontent` snapshot shell (§18); the loaded partial has **no** outer
-      modal wrappers and re-inits its widgets (select2 with `dropdownParent`).
+      modal wrappers; the page re-inits its widgets (select2 with `dropdownParent`) — a `modalform()`
+      window starts its own.
 - [ ] Live fields are `editables` and paint `has-success`/`has-error`; the real submit is blocked when
       saving is per-field.
 - [ ] Every asset set (`select2`/`tablesorter`/`summernote`/…) is connected with `$core->site->set(…)`
       **before** `header()`.
 - [ ] Multi-column forms group fields in `row`/`col-*`, break sections with `.hh`, descriptions in
       `help-block`.
-- [ ] If this is a pixel/redirect/pre-login page, it's a plain self-contained document — no `{tpl:box}`.
+- [ ] If this is a pixel/redirect page, it's a plain self-contained document — no `{tpl:box}`.
 - [ ] If it exports data, the `xls-*`/`xml-*` template is a transliteration of the screen table
       (§17.3): same loops/flags, `<Row>/<Cell>`, `ss:Type`, `x*` merge spans.
 - [ ] You started from §18 or the nearest snippet above, not blank markup.

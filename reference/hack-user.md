@@ -1,21 +1,23 @@
 # User and Request State
 
 Two Core subsystems describe *who* is making the current request and *what* they asked
-for: `$core->user` (the authenticated user) and `$core->app` (the parsed request /
+for: `$core->user` (the current user) and `$core->app` (the parsed request /
 routing). Both are loaded lazily on first access — see [The Core](hack-core.md).
 
 ## The Current User — `$core->user`
 
 The `User` class is constructed once, runs authentication (session
-cookie, login form, password recovery, AlterCPA SSO), and exposes the result as
-read-only properties.
+cookie, login form, password recovery, AlterCPA SSO, then the second factor of an account
+that has it on), and exposes the result as read-only properties.
 
 | Property | Meaning |
 |----------|---------|
 | `id` | User ID (`0` for a guest). |
 | `name` / `email` | Display name and login e-mail. |
 | `level` | Privilege scale (`0` = ordinary user; **any non-zero value = staff/admin**; `1` is the full administrator the admin routes/menus check for). |
-| `auth` | `true` when authenticated. |
+| `auth` | `true` when the visitor is signed in, the second factor included. |
+| `need2fa` / `bad2fa` | The sign-in is accepted but the second factor's code is still owed / the code offered in this request was refused. |
+| `e2fa` | The account has the second factor on (column `user_e2fa`). |
 | `ban` / `inactive` / `warn` | Account state flags. |
 | `vip` | VIP flag. |
 | `gang` | Team (gang) ID, `0` if none. |
@@ -41,6 +43,18 @@ if ( ! $core->user->level ) $core->go( $core->u( '' ) );
 $name = $core->user->auth ? $core->user->name : $core->lang['guest'];
 ```
 
+### Signed in means `auth`
+
+`auth` is the only test of a signed-in visitor. One whose password (or session cookie,
+recovery link, SSO) is accepted and who still owes the code has the object **filled** —
+`id`, `level`, `api`, `meta`, Pro's `work` and the rest — with `auth = false` and
+`need2fa = true`; `$core->app->auth()` and `gauth()` answer for that account too. The
+sign-in gate stops them, so what runs past it (`actions`, `modules`) never meets one. Code
+that runs before the gate or never passes it — a `startup`, `skin_header` or `showsite-*`
+handler, an API function, a script of your own that boots the engine — tests `auth` before it
+trusts any of these. `auth` is `true` for banned and inactive accounts, which the gate turns away
+separately, so such code tests `ban` and `inactive` too.
+
 ### Methods
 
 | Method | Purpose |
@@ -54,7 +68,9 @@ $name = $core->user->auth ? $core->user->name : $core->lang['guest'];
 | `pass( $text, $sid = 1 )` | Hash a password (HMAC-SHA256 with `SALTKEY*`). |
 | `checkpass( $input, $check, $sid = 1 )` | Verify a password / token. |
 | `avatar( $id, $min = false, $uri = false )` | URL of the user's avatar. |
-| `secret( $user = 0, $len = 10 )` | Deterministic secret token for the user. |
+| `secret( $user = 0, $len = 10 )` | Deterministic secret token for the user. Length `10`, the default, gives the second factor's own secret: never show or send it — a token of your own takes another `$len`. |
+| `load( $userdata )` | Become the user of a `get()` row: `auth = true`, no code asked. Outside API requests it also writes the sign-in to the session; with the factor on, later requests ask for the code unless the session has passed it. It also lets in a visitor who owes the code, a refresh by `get( $core->user->id )` included: before the gate, call it only for a user your own credential vouches for, such as an API key. |
+| `check2fa( $id, $code )` | Test a user's second-factor code. It does not look at `e2fa` — test that first. Each refused code is a failed sign-in, and past the limit a right code is refused too, so wrong codes close the password sign-in as wrong passwords do. |
 
 ```php
 // Update the current user, store a hack flag in meta

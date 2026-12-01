@@ -6,10 +6,14 @@ array of field definitions. It is the workhorse for the simple, horizontal
 add screens, per-section settings, small confirmations, download/action buttons. You
 describe *what* fields exist; the builder emits the markup, lays it out on the Bootstrap
 grid, and auto-connects the assets each field needs (select2, WYSIWYG, CodeMirror, file
-upload).
+upload). Its twin [`$core->site->modalform()`](#modal-windows-modalform) renders the same
+field array as the inside of a modal window.
 
 It is by far the most common way to build a form in AlterCPA, in Lite and Pro alike. This
 guide catalogs the patterns.
+
+> Both builders and their templates are the same in AlterCPA Lite and Pro. Updating an older
+> hack? Start with [Upgrading old forms](#upgrading-old-forms).
 
 ## What `form()` is — and is not
 
@@ -19,16 +23,14 @@ guide catalogs the patterns.
   CRUD, but the binding between a field and a column is entirely your code — there is no ORM,
   no schema binding, no auto-save. The same form can write to one table, many tables, a config
   blob, a file, or nothing at all.
-- It prints the whole `<form>…</form>` block immediately (it calls `$core->tpl->output()`
-  internally). You do **not** queue a body template yourself — `form()` *is* the body.
+- It queues the whole `<form>…</form>` block for output (it calls `$core->tpl->output()`
+  itself), in call order with the rest of the page. You do **not** queue a body template
+  yourself — `form()` *is* the body.
+- It **escapes nothing** — see [Values are printed as given](#values-are-printed-as-given).
 - Use it for **simple forms**. When you need multiple columns, a table inside the form,
   field-by-field live save, or a bespoke layout, hand-lay a grid template instead — see
   [Multi-column forms](hack-tpl-patterns.md#10-multi-column-forms). Both share the same class
   vocabulary, so you can start with `form()` and graduate later without a visual break.
-
-> The `form()` implementation and its base template are **identical in AlterCPA Lite and
-> Pro**. Examples below follow the Lite behaviour;
-> Pro is cited where it shows a variant Lite does not.
 
 ---
 
@@ -40,11 +42,15 @@ $core->site->form( $name, $action, $title, $fields, $button = false );
 
 | Arg | Meaning |
 |-----|---------|
-| `$name` | Internal identifier for this form. Becomes the `<form id>`/`name`, and prefixes every field id as `form_<name>_<field>`. Pick a short slug (`edit`, `news`, `gang`, `set`); it must be **unique among forms on the same page**. It is *not* the URL. |
+| `$name` | Short slug of letters, digits, `-` and `_` (`edit`, `news`, `gang`, `set`). Becomes the `<form id>`/`name`, the field id prefix `form_<name>_<field>` and the **template part name**, so it must be unique among the forms and template parts of the page (not `header`, `footer` or your own `body`). It is *not* the URL. |
 | `$action` | The POST target, built with `$core->u( … )`. Almost always encodes an `action=<verb>` that the surrounding module dispatches on (see the page pattern below). |
-| `$title` | The box header title (a `lang` string). Pass `false` to omit the header — do that when `pt()` already set the page `<h1>`, or the form is embedded. A nullable lang key is often written `$core->lang['x'] ?? false`. |
+| `$title` | The box header title (a `lang` string). Pass `false` to omit the header — do that when `pt()` already set the page `<h1>`, or the form is embedded. |
 | `$fields` | Array of field-definition arrays (the body of the form). Detailed below. |
-| `$button` | Submit button(s). `false` → a single **Save** button (caption `$core->lang['save']`); a string → a single submit with that caption; an array → several buttons (very rare). |
+| `$button` | Submit button(s). `false` → a single **Save** button (caption `$core->lang['save']`); a string → a single submit with that caption; an array → your own [button list](#buttons-the-submit-row). |
+
+For a language key that may be missing, copy the array first — `$lang = $core->lang;` then
+`$lang['x'] ?? false`. `$core->lang` is a magic getter: `??`, `isset()` or `empty()` straight
+on `$core->lang['x']` can report an existing key as missing.
 
 ---
 
@@ -58,6 +64,8 @@ Add and edit share the function, split by an id.
 ```php
 function hack_widget_edit( $core, $id = false ) {
 
+	$id = (int) $id;
+
 	// --- Handle the submission -------------------------------------------
 	switch ( $core->app->action ) {
 
@@ -65,11 +73,11 @@ function hack_widget_edit( $core, $id = false ) {
 		// Map POST -> whatever storage you like. This mapping is entirely manual;
 		// form() knows nothing about DB_WIDGET or these column names.
 		$data = [
-			'widget_name'   => $core->text->line( $core->post['name'] ),
-			'widget_url'    => $core->text->link( $core->post['url'] ),
-			'widget_count'  => (int) $core->post['count'],
-			'widget_status' => $core->post['status'] ? 1 : 0,
-			'widget_descr'  => $core->text->mcode( $core->post['descr'] ),
+			'widget_name'	=> $core->text->line( $core->post['name'] ?? '' ),
+			'widget_url'	=> $core->text->url( $core->post['url'] ?? '' ) ?: '',
+			'widget_count'	=> (int) ( $core->post['count'] ?? 0 ),
+			'widget_status'	=> empty( $core->post['status'] ) ? 0 : 1,
+			'widget_descr'	=> $core->text->mcode( $core->post['descr'] ?? '' ),
 		];
 		if ( $id )	$ok = $core->db->edit( DB_WIDGET, $data, [ 'widget_id' => $id ] );
 		else		$ok = $core->db->add( DB_WIDGET, $data );
@@ -96,10 +104,10 @@ function hack_widget_edit( $core, $id = false ) {
 
 	$field = [
 		[ 'type' => 'text',     'name' => 'name',   'head' => $core->lang['name'],   'value' => $d['widget_name']  ?? '', 'req' => true ],
-		[ 'type' => 'text',     'name' => 'url',    'head' => $core->lang['url'],    'value' => $d['widget_url']   ?? '' ],
+		[ 'type' => 'text',     'name' => 'url',    'head' => $core->lang['url'],    'value' => htmlspecialchars( $d['widget_url'] ?? '' ) ],
 		[ 'type' => 'number',   'name' => 'count',  'head' => $core->lang['count'],  'value' => $d['widget_count'] ?? 0, 'min' => 0 ],
 		[ 'type' => 'checkbox', 'name' => 'status', 'head' => $core->lang['active'], 'checked' => $d['widget_status'] ?? false ],
-		[ 'type' => 'textarea', 'name' => 'descr',  'head' => $core->lang['descr'],  'value' => $d['widget_descr'] ?? '', 'rows' => 4 ],
+		[ 'type' => 'mces',     'name' => 'descr',  'head' => $core->lang['descr'],  'value' => htmlspecialchars( $d['widget_descr'] ?? '' ) ],
 	];
 
 	// --- Render ----------------------------------------------------------
@@ -120,25 +128,26 @@ What to carry away:
   usually have **no `break`** — each ends in `$core->go()` (which redirects and exits), so
   fall-through never happens.
 - **The POST→storage map is yours.** Read every value through the right `$core->text`
-  sanitizer (`line`, `link`, `mcode`, `email`, casts, `? 1 : 0`) — never store `$core->post`
-  raw. See [Text processing](hack-text.md).
+  sanitizer (`line`, `url`, `mcode`, `email`, casts, `empty() ? 0 : 1`) — never store
+  `$core->post` raw, and expect a key to be absent. See [Text processing](hack-text.md).
 - **Redirect, then flash** (Post/Redirect/Get). On success *and* failure call `$core->go()`
   with a `message=…` query; the reload turns it into a `$core->site->info()` banner, so a
   refresh never re-submits.
 - **Prefill with `?? ''`.** In add mode `$d` is a small defaults array, so every field falls
   back cleanly.
 - **Standard chrome.** `bc()` / `pt()` / `header()` … `footer()` / `stop()` wrap the form;
-  `form()` is the only body call. **Every real call site is wrapped this way** — `form()` is
-  not used as a bare AJAX partial. See [Site elements](hack-site.md).
+  `form()` is the only body call. For a form loaded into a window without that chrome use
+  [`modalform()`](#modal-windows-modalform). See [Site elements](hack-site.md).
 
 ### Render and handle can be two functions
 
 In hacks the two halves are often **separate functions wired to separate routing hooks** —
 one builds `$field` + calls `form()`, another reads `$core->post` and redirects. Typically
 `hack_<name>_form_admin` (render) and `hack_<name>_save_admin`
-(handle) are connected in `start.php` via `$core->handle('footer', …)` and
-`$core->handle('actions', …)`, both keyed on `$core->app->div` + `action`. See
-[Modules](hack-mod.md).
+(handle) are called by dispatcher functions, which `start.php` connects via
+`$core->handle('footer', …)` and `$core->handle('actions', …)`. The dispatchers check
+`$core->app->div` and call the named function; the save one checks `$core->app->action` too.
+Mind the [asset limit of the `footer` hook](#assets-are-automatic). See [Modules](hack-mod.md).
 
 ---
 
@@ -149,20 +158,22 @@ control; the remaining keys configure it. Entries render top-to-bottom, so array
 visual order.
 
 ```php
-[ 'type' => 'text', 'name' => 'name', 'head' => $core->lang['name'], 'value' => $d['name'], 'req' => true ]
+[ 'type' => 'text', 'name' => 'name', 'head' => $core->lang['name'], 'value' => $d['name'] ?? '', 'req' => true ]
 ```
 
-Two entries are handled specially **before** rendering:
+Entries dropped **before** rendering:
 
-- A **falsy entry** (`false`, `null`, `[]`) is skipped — handy for conditional fields:
-  `$upd ? [ 'type' => 'head', … ] : null`.
-- **`'skip' => true`** on any entry drops it. Use it to hide a field by condition while keeping
-  the array readable: `'skip' => empty( $d['image'] )`.
+- A **falsy entry** (`false`, `null`, `[]`) or one without a `type` — handy for conditional
+  fields: `$upd ? [ 'type' => 'head', … ] : null`.
+- An entry with a truthy **`skip`**. Use it to hide a field by condition while keeping the
+  array readable: `'skip' => empty( $d['image'] )`.
 
 ### Field types
 
-Grouped by how often real code uses them. Every type below is a `case` in the builder;
-anything else you pass is silently ignored.
+Grouped by how often real code uses them. A type that is not listed here (there is no
+`color`) renders nothing.
+The input types take `name`, `head`, `value` and `descr`, plus the keys in the last column;
+any other key is ignored.
 
 **Layout / static (no input):**
 
@@ -174,72 +185,90 @@ anything else you pass is silently ignored.
 
 **Text family:**
 
-| `type` | Renders | Type-specific keys |
-|--------|---------|--------------------|
-| `text` | Single-line text input | `value`, `length` (→ `maxlength`), `req`, `ro`, `ph` |
-| `email` | `<input type=email>` | `value`, `req`, `ro`, `ph` |
-| `pass` | `<input type=password>` | `value`, `length`, `ph` |
-| `number` | `<input type=number>` | `value`, `min`, `max`, `step`, `req`, `ro`, `ph` |
-| `textarea` | Multi-line textarea | `value`, `rows`, `ro` |
+| `type` | Renders | Keys |
+|--------|---------|------|
+| `text` | Single-line text input | `req`, `ro`, `ph`, `length` |
+| `email` | `<input type=email>` | `req`, `ro`, `ph`, `length` |
+| `pass` | `<input type=password>` | `req`, `ro`, `ph`, `length` |
+| `number` | `<input type=number>` | `req`, `ro`, `ph`, `min`, `max`, `step` |
+| `textarea` | Multi-line textarea | `req`, `ro`, `ph`, `length`, `rows` |
 
 **Choice / boolean:**
 
-| `type` | Renders | Type-specific keys |
-|--------|---------|--------------------|
-| `checkbox` / `vcheckbox` | One checkbox + bold label (`vcheckbox` is an exact alias) | `checked` (truthy = pre-checked), `value` (submitted value) |
-| `select` | Dropdown | `options` (`value=>label`), `value` (selected), `s2` (searchable) |
-| `mselect` | Multi-select (select2) | `options` (`value=>label`), `value` (array or CSV), `raw` |
-| `radio` | Stacked radios | `options` (`value=>label`), `value` |
-| `radioline` | Inline radios | `options` (**list of `['name'=>…,'value'=>…]`**), `value`, `descr` (help block under the radios) |
+| `type` | Renders | Keys |
+|--------|---------|------|
+| `checkbox` / `vcheckbox` | One checkbox + bold caption (`vcheckbox` is an exact alias) | `checked` (truthy = pre-checked), `value` (submitted value), `req` |
+| `select` | Dropdown | `options`, `value`, `s2` (searchable), `req` |
+| `mselect` | Multi-select (select2) | `options`, `value` (array or CSV), `raw`, `req` |
+| `radio` | Stacked radios | `options`, `value`, `req` |
+| `radioline` | Inline radios | `options`, `value`, `req` |
 
 **Dates:**
 
-| `type` | Renders | Type-specific keys |
-|--------|---------|--------------------|
-| `date` | `<input type=date>` (native browser picker) | `value` (`Y-m-d`), `ph` |
-| `datetime` | `<input type=datetime-local>` | `value` (`Y-m-d\TH:i`), `ph` |
+| `type` | Renders | Keys |
+|--------|---------|------|
+| `date` | `<input type=date>` (native browser picker); `value` is `Y-m-d` | `req`, `ro`, `ph` |
+| `datetime` | `<input type=datetime-local>`; `value` is `Y-m-d\TH:i` | `req`, `ro`, `ph` |
 
 **Files & rich editors:**
 
-| `type` | Renders | Type-specific keys |
-|--------|---------|--------------------|
-| `file` | File upload (auto-sets `multipart/form-data`) | `name`, `head`, `descr` |
-| `mces` | Simple WYSIWYG (Summernote) | `value` |
-| `mcea` | Advanced WYSIWYG (Summernote) | `value` |
-| `code` | CodeMirror editor (auto-sizes to content — no `rows`) | `value`, `lang` / `mime` (editor mode) |
-| `button` | An **action link** styled as a button (`<a>`, GET — not a submit) | `value` (href URL), `text` (caption), `confirm` (JS prompt). Rarely used. |
+| `type` | Renders | Keys |
+|--------|---------|------|
+| `file` | File upload (auto-sets `multipart/form-data`); no `value` | `req` |
+| `mces` | Simple WYSIWYG (Summernote) | — |
+| `mcea` | Advanced WYSIWYG (Summernote) | — |
+| `code` | CodeMirror editor (auto-sizes to content) | `lang`, `mime` (editor mode) |
+| `button` | An **action link** styled as a button (`<a>`, GET — not a submit) | `value` (href URL), `text` (caption), `confirm` (JS prompt) |
 
-### Keys common to most input fields
+### What the keys do
 
-| Key | Applies to | Effect |
-|-----|------------|--------|
-| `name` | all inputs | The `name="…"` attribute — the POST key you read back. |
-| `head` | all | Label to the left of the control. |
-| `value` | most | Current value (pre-fill). |
-| `descr` | most | Grey `help-block` note under the control. |
-| `req` | text/email/number/checkbox | Adds the HTML5 `required` attribute (browser-side validation — no visual asterisk). |
-| `ro` | text/email/number/textarea | `readonly`. |
-| `ph` | text inputs, date | `placeholder`. |
-| `length` | text/pass | `maxlength`. |
-| `skip` | any | Omit this entry. |
+| Key | Effect |
+|-----|--------|
+| `name` | The `name="…"` attribute — the POST key you read back. `action` and `message` are reserved: such a POST field overrides the router's value from the URL (`message` only in Lite). |
+| `head` | Label to the left of the control; for a checkbox, the caption beside the box. |
+| `value` | Current value (pre-fill). |
+| `descr` | Grey help note under the control. |
+| `req` | HTML5 `required` (browser-side validation, no visual asterisk). On a `select` it refuses only a first option keyed `''`, not `0`. |
+| `ro` | `readonly`. |
+| `ph` | `placeholder`. |
+| `length` | `maxlength`. |
+| `rows` | Height of a `textarea`. |
+| `min`, `max`, `step` | Number bounds. `0` is a bound like any other: `'min' => 0` refuses negatives. The browser accepts whole steps only unless told otherwise — give decimals `'step' => 0.01`. |
+| `skip` | Omit this entry. |
 
-> **Per-type exceptions.** `pass` honours `ph` but **not** `req`/`ro`. `radioline` honours
-> `descr` (a help block under the inline radios), like `radio`. The legacy `color` type is
-> **not** wired in the builder — ignore it. `rows` is irrelevant for `code`: CodeMirror
-> auto-sizes.
+### Values are printed as given
+
+The builder escapes nothing: `$title`, `value`, `head`, `descr`, `ph` and option labels go
+into the markup verbatim. Text that came in through `$core->text->line()` already holds its
+quotes as entities and carries no tags — pass it as it is (escaping it again shows the
+entities). Everything else — URLs, source code, editor HTML, request data, answers of
+external services — goes through `htmlspecialchars()`.
+
+Request values (`$core->get`, `post`, `server` and the like) arrive **`addslashes()`-escaped**,
+ready for SQL only, and `line()` keeps the backslashes. Apply `stripslashes()` before
+redisplaying one and before storing it any other way — the settings array, a config block, a
+file, an array you encode into a column (encode that one with `xxend()`: the database writes do
+not escape). Never strip a value that goes straight into a query.
 
 ---
 
-## Choices in depth: `select`, `radio`, `mselect`
+## Choices in depth: `select`, `radio`, `radioline`, `mselect`
 
-**Simple convention (the usual one).** Pass `options` as a `value => label` map and `value` as
-the current selection. Comparison is loose, so integer keys match string POST values:
+All four take their choices from **`options`**, a `value => label` map, and the current
+selection from **`value`**. Without an array in `options` the control has no choices.
 
 ```php
 [ 'type' => 'select', 'name' => 'status', 'head' => $core->lang['status'],
   'options' => $core->lang['widget_status'],   // e.g. [ 0 => 'Off', 1 => 'On' ]
   'value'   => $d['widget_status'] ?? 0 ],
 ```
+
+Single choice compares loosely (`==`), so integer keys match string values from the database
+or POST. Hence:
+
+- with no `value`, an option keyed `0` or `''` comes up selected;
+- cast a boolean to `(int)` — `true` matches every non-empty key;
+- with string keys never pass the integer `0`: on PHP 7 it equals every non-numeric string.
 
 `options` most often comes straight from a `lang` array or a helper (`$core->set->names(...)`,
 `$core->currency->codes`, `$core->lang['country']`). A common touch is a leading
@@ -252,59 +281,69 @@ Add **`'s2' => true`** to turn a long `select` into a searchable select2 box:
   'options' => $flows, 'value' => $d['flow'] ?? 0 ],
 ```
 
-**`mselect`** is the multi-value variant (always select2, auto-loaded). Its `value` accepts an
-array **or** a comma-separated string (DB columns are usually stored as CSV, so a string is the
-common case), and it submits as `name[]`:
+**`mselect`** is the multi-value variant (always select2). Its `value` is an array **or** a
+comma-separated string (DB columns are usually stored as CSV, so a string is the common
+case). `0` is a choice like any other, so pass `''` or `[]` for "nothing selected"; with
+string keys keep the integer `0` out of the array, which on PHP 7 matches them all. It
+submits as `name[]` (do not add the brackets yourself) and posts **no key at all** when
+nothing is selected.
 
 ```php
 [ 'type' => 'mselect', 'name' => 'country', 'head' => $core->lang['geo'],
-  'options' => $core->lang['country'],       // value => label
-  'value'   => $offer['offer_country'] ],      // "RU,UA,KZ" or [ 'RU', 'UA' ]
+  'options' => $core->lang['country'],               // value => label
+  'value'   => $offer['offer_country'] ?? '' ],      // "RU,UA,KZ" or [ 'RU', 'UA' ]
 ```
 
-Add **`'raw' => 1`** for free-tag entry — it adds a text box and a toggle so the user can type
-raw comma-separated values not in `options` (used heavily in Pro's offer geo/comp pickers).
+Add **`'raw' => 1`** for free-tag entry — a toggle button swaps the list for a text box, so
+the user can type comma-separated values not in `options`. After the toggle the browser posts
+one **string** under `name` instead of an array, so accept both:
 
-**Two asymmetries to know:**
-
-- `radioline` does **not** accept a `value=>label` map. Its `options` must already be a list of
-  `['name'=>…, 'value'=>…]` dicts. `select`/`radio`/`mselect` convert the map for you;
-  `radioline` does not.
-- `select`, `radio` and `mselect` also accept a **pre-built option list** via `value` when
-  `options` is omitted — each element being `['name'=>…, 'value'=>…, 'select'=>…]`. Rarely
-  needed, but that is the fallback path.
+```php
+$list = $core->post['country'] ?? '';
+if (is_array( $list )) $list = implode( ',', $list );
+$country = $core->text->line( $list );     // for SQL; any other storage: stripslashes( $country )
+// for lists of ids, $core->text->intline() takes both shapes
+```
 
 ---
 
 ## Checkboxes and checkbox groups
 
 A single checkbox: `checked` (any truthy value) pre-checks it; read it back with a truthiness
-test.
+test — an unticked box posts nothing.
 
 ```php
 // build:  'checked' => $d['widget_status'] ?? false
-// save:   'widget_status' => $core->post['status'] ? 1 : 0
+// save:   'widget_status' => empty( $core->post['status'] ) ? 0 : 1
 ```
+
+`value` is what a ticked box posts. Keep it non-empty: for `0`, `'0'` or `''` the attribute
+is left out and the box posts `on`.
 
 A **group** that submits into one array: give every box the same `name="key[]"` and a distinct
 `value`. A flag matrix built entirely in a loop:
 
 ```php
-$field = [[ 'type' => 'line', 'value' => $core->lang['myhack_edit'] ]];
+$lang  = $core->lang;
+$field = [[ 'type' => 'line', 'value' => $lang['myhack_edit'] ]];
 foreach ( $group as $g => $title ) {
-	if ( empty( $core->lang["myhack_$g"] ) ) continue;        // skip an empty section
+	if (empty( $lang["myhack_$g"] )) continue;                // skip an empty section
 	$field[] = [ 'type' => 'head', 'value' => $title ];       // section divider
-	foreach ( $core->lang["myhack_$g"] as $k => $v ) {
+	foreach ( $lang["myhack_$g"] as $k => $v ) {
 		$active = in_array( $k, $cc );
 		$field[] = [ 'type' => 'checkbox', 'name' => 'basic[]', // shared name[]
 		             'head' => $v, 'value' => $k, 'checked' => $active ];
 	}
 }
-// read back:  foreach ( (array) $core->post['basic'] as $k ) ...
+
+// read back for the settings array: line() keeps a key like offer/* whole (link() does not)
+$list = [];
+$basic = $core->post['basic'] ?? [];
+if (is_array( $basic )) foreach ( $basic as $k ) $list[] = stripslashes( $core->text->line( $k ) );
 ```
 
 For an **indexed** group (one value per id), use `name="key[$id]"` — e.g. a per-variant price
-grid, `'name' => "prcs[$vi]"`, read back as `$core->post['prcs'][$vi]`.
+grid, `'name' => "prcs[$vi]"`, read back as `$core->post['prcs'][$vi] ?? ''`.
 
 ---
 
@@ -314,11 +353,11 @@ Two idioms recur across Pro:
 
 - **Referer capture** — carry the page the user came from through the POST so the handler can
   return there:
-  `[ 'type' => 'hidden', 'name' => 'r', 'value' => $core->server['HTTP_REFERER'] ]`.
+  `[ 'type' => 'hidden', 'name' => 'r', 'value' => htmlspecialchars( stripslashes( $core->server['HTTP_REFERER'] ?? '' ) ) ]`.
 - **Read-only display** — a `text` field with `'ro' => 1` used purely to *show* a value the
   user copies (a postback URL, an API token, a generated link). It is not really input; it just
   reuses the form row layout:
-  `[ 'type' => 'text', 'ro' => 1, 'head' => $core->lang['postback'], 'value' => $url ]`.
+  `[ 'type' => 'text', 'ro' => 1, 'head' => $core->lang['url'], 'value' => htmlspecialchars( $url ) ]`.
 
 ---
 
@@ -346,18 +385,28 @@ A common companion is a "remove image" checkbox that only appears when an image 
 
 - **`mces` / `mcea`** — Summernote WYSIWYG, simple and advanced toolbars. Just `name`/`value`.
   Save with `$core->text->mcode()`.
-- **`code`** — a CodeMirror editor that **auto-sizes to its content**. Set the language mode
-  with `lang` (and optionally `mime`); the builder loads a CodeMirror mode file per comma-
-  separated language and the editor uses `mime` (falling back to `lang`) as its mode:
+- **`code`** — a CodeMirror editor that **auto-sizes to its content**. `lang` is a
+  comma-separated list of mode files to load, `mime` is the mode the editor runs. Without
+  `mime` the whole `lang` string is taken as the mode, so with more than one language `mime`
+  is required. Shipped modes: `clike`, `css`, `htmlembedded`, `htmlmixed`, `http`,
+  `javascript`, `markdown`, `php`, `shell`, `sql`, `xml`.
+
+  **Dependencies are not loaded for you** — list them in `lang` too. `php` needs `clike`; PHP
+  holding HTML also needs `xml,javascript,css,htmlmixed` and `'mime' => 'application/x-httpd-php'`.
+  `htmlmixed` needs `xml,javascript,css`; `htmlembedded` needs `htmlmixed` and those three;
+  `markdown` needs `xml`.
 
   ```php
   [ 'type' => 'code', 'name' => 'add_pre', 'head' => $core->lang['php_before'],
-    'lang' => 'clike,php', 'mime' => 'text/x-php', 'value' => $d['add_pre'] ],
+    'lang' => 'clike,php', 'mime' => 'text/x-php', 'value' => htmlspecialchars( $d['add_pre'] ?? '' ) ],
   ```
 
-  Real forms put **many** code fields on one screen — Pro's integration editor has about a
-  dozen. A bare `[ 'type' => 'code', 'name' => 'code' ]` (no `lang`) falls back to a generic
-  mode. Save with `$core->text->code()` / `codeline()`.
+  Real forms put **many** code fields on one screen — Pro's integration editor has up to
+  sixteen. A bare `[ 'type' => 'code', 'name' => 'code' ]` (no `lang`) is an editor without
+  highlighting. Save with `$core->text->code()`.
+
+Each form initialises only its own editors: a `simplemce` or `codemirror` textarea you write
+by hand elsewhere on the page needs its own init script.
 
 > Note: full-page code editors (a single large source file) are usually **not** built with
 > `form()` — they hand-roll a CodeMirror page from a dedicated template. Use the `code` field
@@ -367,7 +416,8 @@ A common companion is a "remove image" checkbox that only appears when an image 
 
 ## Buttons (the submit row)
 
-The 5th argument controls the submit row in the box footer:
+The 5th argument controls the submit row in the box footer. A single button spans the whole
+width of the form.
 
 ```php
 $core->site->form( 'edit', $url, $title, $field );                        // one "Save" button (default)
@@ -376,20 +426,24 @@ $core->site->form( 'edit', $url, $title, $field, $core->lang['create'] );  // on
 
 A custom caption is common for non-"save" actions — `download`, `import`, `create`, `join`, `do`.
 
-The **array form** (multiple buttons) is supported, though no screen of Lite or Pro uses it. If
-you need it, each entry takes
-`type` (`submit`/`button`, default `button`), `name`, `value` (caption), `cls`:
+An **array** makes your own buttons. Each entry takes `type` (`submit`/`button`; the default
+`button` does not submit), `name` and `value` (the caption). No `value` attribute is printed,
+so a click posts the button's name with an empty value — give each button its **own name**:
 
 ```php
 $core->site->form( 'edit', $url, $title, $field, [
-	[ 'type' => 'submit', 'name' => 'act', 'value' => $core->lang['save'] ],
-	[ 'type' => 'submit', 'name' => 'act', 'value' => $core->lang['delete'] ],
+	[ 'type' => 'submit', 'name' => 'save', 'value' => $core->lang['save'] ],
+	[ 'type' => 'submit', 'name' => 'drop', 'value' => $core->lang['del'] ],
 ] );
-// (In the base Lite template the button's `cls` is ignored — the footer button is styled btn-main.)
+
+// handler:
+if (isset( $core->post['drop'] )) $core->db->del( DB_WIDGET, [ 'widget_id' => $id ] );
 ```
 
 Do not confuse this with the **`button` field type** (a GET action *link* inside the form body,
-with `value` = href, `text` = caption, `confirm` = JS prompt). It exists but is virtually never
+with `value` = href, `text` = caption, `confirm` = JS prompt; `confirm` lands in a
+single-quoted JS string inside an HTML attribute, so backslash its apostrophes — `&#39;` breaks
+it too — and write double quotes as `&quot;`). It exists but is virtually never
 used — a "form that is really just a button" is normally a normal form with a single `line`
 field and a custom submit caption — here, one that triggers a file download:
 
@@ -405,16 +459,153 @@ $core->site->form( 'export', $core->u( $core->app->pp, 'action=download' ),
 ## Assets are automatic
 
 You never connect editor/picker assets for a `form()` — the builder detects the field types it
-rendered and pulls in exactly what is needed, before the header:
+rendered and pulls in exactly what is needed:
 
 | Field present | Auto-connected |
 |---------------|----------------|
 | `file` | `enctype="multipart/form-data"` on the `<form>` |
-| `select` with `s2`, or `mselect` | select2 (`$this->set('select2')`) |
-| `mces` / `mcea` | Summernote (simple / advanced toolbar) |
-| `code` | CodeMirror + a language-mode file per `lang` token |
+| `select` with `s2`, or `mselect` | `$core->site->set( 'select2' )` |
+| `mces` / `mcea` | `$core->site->set( 'summernote' )` |
+| `code` | `$core->site->set( 'codemirror' )` + a mode file per `lang` token |
 
-(`date`/`datetime` render as native HTML5 inputs — no JS picker is wired in the base skin.)
+(`date`/`datetime` render as native HTML5 inputs — no JS picker.)
+
+- **Not from a `footer` handler.** The footer script is collected before that hook fires, so
+  select2 is never initialised: call `$core->site->set( 'select2' )` earlier, e.g. in a
+  `header` handler.
+- **Your own pages** can use the same sets. `set( 'codemirror' )` brings the library and its
+  styles only: after it add `$core->site->js( 'mode/<lang>/<lang>' )` for each language and
+  dependency (PHP: `mode/clike/clike`, then `mode/php/php`) and call
+  `CodeMirror.fromTextArea()` yourself. Connecting a set twice is harmless.
+
+---
+
+## Modal windows: `modalform()`
+
+```php
+$core->site->modalform( $name, $action, $title, $fields, $button = false );
+```
+
+Arguments, field types, keys, options and buttons are those of `form()`. It prints only the
+**inside** of a Bootstrap modal, for an AJAX request to load:
+
+```
+<form id="<name>" name="<name>" action="…" method="post">   multipart when there is a file field
+	<div class="modal-header">   close button; <h4 class="modal-title"> when $title is given
+	<div class="modal-body">     fields stacked: label (only with head), control, note
+	<div class="modal-footer">   buttons
+</form>
+<script>…</script>             starts this form's select2, editors and CodeMirror, if it has any
+```
+
+There is no `.modal` envelope — the page that opens the window (the **host page**) owns it.
+There is no site header either, so **no libraries are connected**: the host page loads them,
+the printed script only starts them.
+
+| The window has | The host page calls before `footer()` |
+|----------------|---------------------------------------|
+| `select` with `s2`, `mselect` | `set( 'select2' )` — it also drives the `raw` toggle |
+| `mces` / `mcea` | `set( 'summernote' )` |
+| `code` | `set( 'codemirror' )`, then `js( 'mode/<lang>/<lang>' )` for each language and dependency |
+| anything else | nothing — the header already brings jQuery |
+
+### The host page
+
+One module serves the page, the window and the submission:
+
+```php
+function hack_widget_list( $core ) {
+
+	switch ( $core->app->action ) {
+
+		// The window: print the fragment and stop, no header() or footer()
+		case 'form':
+		$field = [
+			[ 'type' => 'text',    'name' => 'name',  'head' => $core->lang['name'], 'req' => true ],
+			[ 'type' => 'mselect', 'name' => 'geo',   'head' => $core->lang['geo'], 'options' => $core->lang['country'] ],
+			[ 'type' => 'mces',    'name' => 'descr', 'head' => $core->lang['descr'] ],
+			[ 'type' => 'code',    'name' => 'code',  'head' => $core->lang['code'], 'lang' => 'clike,php', 'mime' => 'text/x-php' ],
+		];
+		$core->site->modalform( 'widgetadd', $core->u( 'widgets', 'action=add' ), $core->lang['add'], $field );
+		$core->stop();
+
+		// The submission: an ordinary POST from the window
+		case 'add':
+		$geo = $core->post['geo'] ?? [];
+		$ok = $core->db->add( DB_WIDGET, [
+			'widget_name'	=> $core->text->line( $core->post['name'] ?? '' ),
+			'widget_geo'	=> $core->text->line( is_array( $geo ) ? implode( ',', $geo ) : $geo ),
+			'widget_descr'	=> $core->text->mcode( $core->post['descr'] ?? '' ),
+			'widget_code'	=> $core->text->code( $core->post['code'] ?? '' ),
+		]);
+		$core->go( $core->u( 'widgets', 'message=' . ( $ok ? 'ok' : 'error' ) ) );
+
+	}
+
+	switch ( $core->app->message ) {
+		case 'ok':		$core->site->info( 'ok', 'done_basic' ); break;
+		case 'error':	$core->site->info( 'error', 'error_basic' ); break;
+	}
+
+	// Libraries for the field types of the window
+	$core->site->set( 'select2' );
+	$core->site->set( 'summernote' );
+	$core->site->set( 'codemirror' );
+	$core->site->js( 'mode/clike/clike' );
+	$core->site->js( 'mode/php/php' );
+
+	$core->site->pt( $core->lang['widgets'] );	// without bc() / pt() the heading is the site name
+	$core->site->header();
+	$core->hack->widget->tpl( 'body', 'widgets' );
+	$core->tpl->vars( 'body', [
+		'add'	=> $core->lang['add'],
+		'u_add'	=> $core->u( 'widgets', 'action=form' ),
+	]);
+	$core->tpl->output( 'body' );
+	$core->site->footer();
+	$core->stop();
+
+}
+```
+
+`tpl/widgets.tpl` — the opener, the envelope with a progress bar, and the loader:
+
+```html
+<p><a href="#" class="{tpl:btn-main}" data-url="{u_add}" onclick="return widgetbox( this );">{add}</a></p>
+
+<div class="modal fade" id="widgetbox" style="display: none;"><div class="modal-dialog modal-lg"><div class="modal-content" id="widgetboxbody">
+<div class="modal-body"><div class="progress active margin"><div class="progress-bar progress-bar-primary progress-bar-striped" style="width: 100%"></div></div></div>
+</div></div></div>
+
+<script type="text/javascript">
+	const widgetwait = $("#widgetboxbody").html();
+	let widgetjob = false;
+	function widgetbox( link ) {
+		if ( widgetjob ) widgetjob.abort();		// a late answer must not replace a newer one
+		$("#widgetboxbody").html( widgetwait );
+		$("#widgetbox").modal("show");
+		widgetjob = $.ajax({
+			url: $(link).data("url"), dataType: "text",
+			success: function( data ) { $("#widgetboxbody").html( data ); },
+			error: function( xhr, state ) { if ( state != "abort" ) $("#widgetbox").modal("hide"); }
+		});
+		return false;
+	}
+</script>
+```
+
+An edit button in a table row calls the same function with its own `data-url`.
+
+- **Unique name.** Every id in the window is built from `$name`: it must differ from the form
+  names and element ids of the host page, the envelope's ids included.
+- **No nesting.** Keep the envelope outside any `<form>` — the browser drops a nested one.
+- **Insert with jQuery `.html()`**, which runs the printed script; `innerHTML` does not.
+- **Submit and redirect.** The form posts as an ordinary request to `$action`; the handler
+  redirects back with a `message`.
+- **Size** belongs to the envelope: `modal-sm`, default or `modal-lg`.
+- **Skins.** Brilliant, Bootstrap 3 and DiffDash load no modal script (Brilliant ships
+  `bootstrap.min.js` but never loads it), so `.modal()` is undefined on them (Pro's classic
+  mode is the exception). A page that must work there has to load a modal script of its own.
 
 ---
 
@@ -428,10 +619,12 @@ increasing order of power:
 - **`continue`** — decide whether to *append* at all inside a loop.
 - **Append in a loop** — `$field[] = [ … ]` per row of data (checkbox groups, price grids).
 - **Whole-form branches** — `if ( $vars ) { …per-variant fields… } else { …flat fields… }`.
-- **Merge extra fields** — `$field = array_merge( $field, $worker->form() )` to let a sub-component
-  contribute its own fields (ad-network workers, user meta).
+- **Merge extra fields** — `$field = array_merge( $field, $worker->form() ?: [] )` to let a
+  sub-component contribute its own fields (ad-network workers, user meta).
 - **Filter hook** — let other code mutate the array before render:
   `if ( $core->cando('users_one_form') ) $field = $core->filter( 'users_one_form', $field, $u );`.
+  That user-editor list already ends in a headed section (in Lite the second factor's), so a
+  group appended to it starts with its own `head`.
 
 ```php
 $field = [ [ 'type' => 'line', 'value' => $core->lang['intro'] ] ];
@@ -451,7 +644,7 @@ an explanatory paragraph. Use them to group a long form into readable blocks.
 
 Nothing stops you calling `form()` several times between one `header()` / `footer()`. Pro's
 utility and offer-site pages render five or more independent forms in a row, each guarded by a
-data condition; the skin presents each as its own card/modal:
+data condition; each is its own box:
 
 ```php
 $core->site->header();
@@ -462,8 +655,8 @@ $core->site->footer();
 $core->stop();
 ```
 
-Each form needs a **distinct `$name`** (it becomes the `<form id>` and the field-id prefix), and
-each posts to its own `action` verb handled by the same module.
+Each form needs a **distinct `$name`** (two calls with one name print their merged fields
+twice), and each posts to its own `action` verb handled by the same module.
 
 ---
 
@@ -472,13 +665,15 @@ each posts to its own `action` verb handled by the same module.
 `form()` gives you inputs; turning them into stored data is ordinary handler code. The recurring
 shape:
 
-- **Read + sanitize** through `$core->text` — `line` (plain), `link` (URL), `email`, `mcode`
-  (WYSIWYG), `code`/`codeline` (source), `decimal` (money), plus `(int)` casts and
-  `$core->post['x'] ? 1 : 0` for checkboxes. Files come from `$core->files`.
+- **Read + sanitize** through `$core->text` — `line` (plain), `url` (URL, `false` if invalid),
+  `email`, `mcode` (WYSIWYG), `code` (source), `codeline`/`intline` (lists of slugs/ids),
+  `decimal` (money), plus `(int)` casts and `empty( $core->post['x'] ) ? 0 : 1` for
+  checkboxes. Files come from `$core->files`.
 - **Validate before saving where it matters** — e.g. check an IP is public, an e-mail is unique,
   a required field is non-empty; on failure `$core->go( …'message=error' )` *before* writing.
 - **Persist however you like** — `$core->db->add/edit/del`, a library method, a config blob,
-  a file. There is no prescribed target; the form does not care.
+  a file. There is no prescribed target; the form does not care. Outside plain SQL values,
+  `stripslashes()` first — see [Values are printed as given](#values-are-printed-as-given).
 - **Redirect with a `message=`**, then map it to a flash on reload (`$core->site->info`).
 
 For nested resources, build the action URL with the array form of `$core->u`:
@@ -493,8 +688,9 @@ The Settings subsystem builds `form()` field arrays **from a config schema** rat
 `info`→read-only `text`, etc.) and calls `form()` once
 with the whole list. Note that config schemas use a **second, separate type vocabulary** for
 *storage/sanitisation* (`bool`, `int`, `decimal`, `link`, `email`, `code`, `ints`, `codes`, …)
-applied when reading the POST back — do not confuse it with the form field types here. If your
-hack adds a Settings page, you feed that schema rather than call `form()` directly; see
+applied when reading the POST back — do not confuse it with the form field types here. A
+hack's Settings page does not need that schema: it calls `form()` (or draws its own template)
+and keeps the values in the hack's one settings array; see
 [Configuration page](hack-config.md).
 
 (`$core->site->config()` is a different method — it renders the settings *index* grid of cards,
@@ -502,15 +698,63 @@ not an input form.)
 
 ---
 
+## Overriding the form templates
+
+`form()` draws with the `form` template, `modalform()` with `form-modal`. A hack replaces
+either by shipping `tpl/form.tpl` / `tpl/form-modal.tpl` and listing the name in `start.php`
+(`'tpl' => [ 'form' ]`); a skin's file in `skin/<skin>/tpl/` wins over a hack's. The
+replacement draws **every** such form of the platform, and receives:
+
+| In the template | Holds |
+|-----------------|-------|
+| `{name}` `{action}` `{title}` | The call's arguments. |
+| `{encoding}` | The `enctype` attribute, when there is a `file` field. |
+| `{wide}` | Set when there is exactly one button. |
+| Blocks `mce`, `codemirror`, `select2` | Present when the form has such fields: put the init script inside, addressed to `#{name}`. `form` needs none for select2 (the asset set starts it), `form-modal` does. |
+| Block `field` | One per entry: `name`, `head`, `descr`, `value`, `ph`, `length`, `rows`, `min`, `max`, `step`, `req`, `ro`; plus `mime` (`code`), `checked` (`checkbox`), `s2` (`select`), `raw` (`mselect`), `text` and `confirm` (`button`). |
+| Block named by type, inside `field` | `text`, `select`, … (`vcheckbox` arrives as `checkbox`) — picks the markup. Read the settings as `{field.value}`. |
+| Block `option`, inside a list type | `value`, `name`, `checked`: `{field.select.option.value}`, likewise for `mselect`, `radio`, `radioline`. |
+| Block `button` | `{button.type}`, `{button.name}`, `{button.value}`. |
+
+The scripts also rely on this markup:
+
+- **select2** — class `select2` on a `select` with `s2` and on `mselect`, which also takes
+  `multiple` and `name="{field.name}[]"`.
+- **`raw` toggle** — wrap that select (id `form_{name}_{field.name}`) and a button with
+  `onclick="return reset2s('form_{name}_{field.name}')"` (without `return` it submits the form)
+  in an element with id `form_{name}_{field.name}_group`.
+  After it put a text input with class `hidden`, id `form_{name}_{field.name}_dummy`,
+  `data-name="{field.name}"`, `value="{field.value}"` and no `name`.
+- **Editors** — textareas with class `simplemce`, `advancemce` or `codemirror`, the classes your
+  init scripts address; the code one carries `data-lang="{field.mime}"`, its mode.
+
+```html
+<!-- BEGIN field -->
+	<!-- BEGIN select -->
+	<select name="{field.name}">
+	<!-- BEGIN option -->
+		<option value="{field.select.option.value}"<!-- IFSET field.select.option.checked --> selected="selected"<!-- ENDIF -->>{field.select.option.name}</option>
+	<!-- END option -->
+	</select>
+	<!-- END select -->
+<!-- END field -->
+```
+
+`IFSET` treats `0` as empty, so print `min`, `max` and `step` without it.
+
+---
+
 ## Rendered markup, for reference
 
-The generated `<form>` is a Bootstrap **horizontal** form (`form form-horizontal`), label in a
+`form()` generates a Bootstrap **horizontal** form (`form form-horizontal`), label in a
 `col-sm-2` column, control in `col-sm-10`. Facts worth knowing:
 
-- The `<form>` carries `id`/`name` = your `$name`; each control's id is `form_<name>_<field>`.
+- The `<form>` carries `id`/`name` = your `$name`, with an `<a name>` anchor of the same name
+  before it. A control's id is `form_<name>_<field>`; `hidden` has none, and radios or boxes
+  sharing a name share the id.
 - The box header (`<h3>` with `$title`) only appears when `$title` is truthy.
-- `descr` renders as `<p class="help-block">` under the control; `req` becomes
-  `required="required"`; `ro` becomes `readonly`.
+- `descr` renders as `<p class="help-block">` under the control (a checkbox keeps it inside
+  its label); `req` becomes `required="required"`; `ro` becomes `readonly="readonly"`.
 - The submit row sits in a right-aligned `box-footer`.
 
 If you need anything the generator does not express — columns, a table inside the form, inline
@@ -519,18 +763,39 @@ live-save, a custom footer — drop to a hand-written template
 
 ---
 
-## Gotchas
+## Upgrading old forms
 
-- **No DB binding.** `form()` renders inputs; it never reads or writes storage. The map from
-  `name` keys to columns is entirely your handler code.
-- **`$name` must be unique per page** and is not the URL — it is the form id / field-id prefix.
-- **`title => false`** removes the box header; do that when `pt()` already set the heading.
-- **`code` ignores `rows`** — CodeMirror auto-sizes. Don't bother setting it.
-- **`date`/`datetime` are native inputs** in the base skin — no JS datepicker is attached; feed
-  `Y-m-d` / `Y-m-d\TH:i` values.
-- **`radioline` options** are a list of `['name'=>,'value'=>]`, *not* a `value=>label` map.
-- **`color` is legacy** — present in the template, not wired in the builder. Do not use it.
-- **`pass`** ignores `req`/`ro` (only `ph`/`length` apply).
+Check hacks and skins written for the older builder:
+
+1. **Option lists.** Only `options` as a map plus `value` works. Two shapes are gone: a
+   ready-made `name`/`value`/`select` list passed in `value` (`select` and `radio` now come up
+   empty, `mselect` raises warnings), and `radioline` options as a list of `name`/`value`
+   pairs (captions read `Array`).
+
+   ```php
+   // radioline pairs: turn the list into a map, `value` stays
+   'options' => array_column( $pairs, 'name', 'value' )
+
+   // a ready list in `value`: split it into the map and the selection
+   $options = $picked = [];
+   foreach ( $list as $o ) {
+   	$options[$o['value']] = $o['name'];
+   	if (!empty( $o['select'] )) $picked[] = $o['value'];
+   }
+   $field[] = [ 'type' => 'select', 'name' => 'way', 'options' => $options, 'value' => end( $picked ) ];
+   // for mselect pass the whole selection: 'value' => $picked
+   ```
+
+2. **Pro's global `select()` helper**, which built such lists, no longer exists — calling it
+   is a fatal error.
+3. **Keys that now take effect.** `min => 0` and `max => 0` reach the page. `req` now works on
+   `pass`, `textarea`, `checkbox`, the list types, `file` and the dates; `ro` on `pass` and the
+   dates; `ph` on `textarea`; `length` on `email` and `textarea`. Remove what you did not mean.
+4. **A `0` in an `mselect` value** that is not an array — `'0,5'`, or an integer such as a
+   `?? 0` default — used to be dropped; now it selects option key `0`.
+5. **Editor scripts** of a form no longer touch textareas outside it.
+6. **An own `tpl/form.tpl`** written on the old variables (`{field.text.name}`) renders broken
+   fields: rewrite it on the [current ones](#overriding-the-form-templates) or delete it.
 
 ---
 
@@ -538,7 +803,8 @@ live-save, a custom footer — drop to a hand-written template
 
 - [Site elements](hack-site.md) — `$core->site` header/footer, flash `info()`, page flow.
 - [Template Patterns cookbook](hack-tpl-patterns.md) — hand-laid grid forms, toolbars, modals.
+- [Templates and styling](hack-tpl.md) — the template engine and overriding system templates.
 - [Text processing](hack-text.md) — sanitizers for reading `$core->post` back safely.
 - [Media library](hack-media.md) — handling `file` uploads.
-- [Configuration page](hack-config.md) — schema-driven Settings forms.
+- [Configuration page](hack-config.md) — the hack's own Settings page.
 - [Modules](hack-mod.md) — where the router / `action` dispatch and hack routing hooks live.
