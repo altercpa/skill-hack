@@ -82,9 +82,11 @@ $mail = $core->user->get( $wm, 'user_mail' );
 ```
 
 `get()`/`getbyname()` return the raw DB row (columns prefixed `user_`) plus a decoded
-`meta` key; the values are **not** re-escaped if you feed them back into SQL. For a missing
-user Pro's `get()` still returns a non-empty array, which its `load()` takes for a signed-in
-user with ID `0`: test `empty( $row['user_id'] )`, never the row itself.
+`meta` key; the values are **not** re-escaped if you feed them back into SQL. A missing user
+gives `[]`, and `get()` of an ID not above zero gives `false`; with `$field` both give `false`
+in Lite and Core, `null` in Pro. Test `empty( $row['user_id'] )`, never the row itself: a Pro
+install may answer a non-empty array for a missing user, which its `load()` takes for a
+signed-in user with ID `0`.
 
 ## Routing State — `$core->app`
 
